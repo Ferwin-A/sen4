@@ -9,19 +9,17 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <!-- SweetAlert2 -->
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <!-- Lucide Icons -->
 <script src="https://unpkg.com/lucide@latest"></script>
 
 <style>
-.glow-on { box-shadow: 0 0 20px #fbbf24; border-color: #fbbf24; }
 .glass-panel {
     background: rgba(30,41,59,0.7);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     border: 1px solid rgba(255,255,255,0.1);
 }
+.temp-value { font-size: 2rem; font-weight: bold; }
 </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
@@ -84,8 +82,29 @@
 
     <!-- Temperaturas -->
     <div class="glass-panel p-6 rounded-2xl mb-6">
-        <h2 class="text-xl font-semibold mb-4">Sensores de Temperatura</h2>
-        <canvas id="tempChart" height="150"></canvas>
+        <h2 class="text-xl font-semibold mb-4">Temperaturas Sensores</h2>
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div class="p-4 bg-slate-800 rounded-xl text-center">
+                <span>Sensor 1</span>
+                <div id="t1" class="temp-value">0 °C</div>
+            </div>
+            <div class="p-4 bg-slate-800 rounded-xl text-center">
+                <span>Sensor 2</span>
+                <div id="t2" class="temp-value">0 °C</div>
+            </div>
+            <div class="p-4 bg-slate-800 rounded-xl text-center">
+                <span>Sensor 3</span>
+                <div id="t3" class="temp-value">0 °C</div>
+            </div>
+            <div class="p-4 bg-slate-800 rounded-xl text-center">
+                <span>Sensor 4</span>
+                <div id="t4" class="temp-value">0 °C</div>
+            </div>
+            <div class="p-4 bg-slate-800 rounded-xl text-center col-span-2">
+                <span>Promedio</span>
+                <div id="prom" class="temp-value">0 °C</div>
+            </div>
+        </div>
     </div>
 
 </div>
@@ -117,9 +136,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
 
-let app, db, tempChart;
+let app, db;
 
-// Exponer funciones para onclick
 window.openConfig = () => document.getElementById('configModal').classList.remove('hidden');
 window.closeConfig = () => document.getElementById('configModal').classList.add('hidden');
 window.saveConfig = saveConfig;
@@ -133,22 +151,25 @@ function initFirebase(apiKey, databaseURL){
         db = getDatabase(app);
         updateStatusUI(true);
 
-        // Lecturas sensores
+        // Temperaturas
         const sensRef = ref(db,'/sensores');
         onValue(sensRef,(snapshot)=>{
             const data = snapshot.val();
             if(!data) return;
-            updateChart(data);
+            ['t1','t2','t3','t4','promedio'].forEach((key,i)=>{
+                const el = document.getElementById(key==='promedio'?'prom':key);
+                el.innerText = (data[key]!==undefined?data[key].toFixed(2):0) + ' °C';
+            });
 
-            // Automático: ventilador y calefactor
+            // Automático
             const mode = document.getElementById('modeStatus').innerText.toLowerCase();
             if(mode==='auto'){
                 if(data.promedio>25) set(ref(db,'/cargas/vent'),true);
                 if(data.promedio<20) set(ref(db,'/cargas/calef'),true);
             }
-        },(err)=>updateStatusUI(false));
+        });
 
-        // Lectura cargas y modo
+        // Cargas y modo
         const cargasRef = ref(db,'/cargas');
         onValue(cargasRef,(snapshot)=>{
             const data = snapshot.val();
@@ -186,40 +207,12 @@ function changeMode(){
 
 function toggleManual(carga){
     if(!db) return Swal.fire('Error','Firebase no configurado','error');
-    Swal.fire({
-        title:'Ingresa contraseña',
-        input:'password',
-        inputPlaceholder:'Contraseña',
-        showCancelButton:true,
-        preConfirm: (pass) => { if(pass!=='2005') Swal.showValidationMessage('Contraseña incorrecta'); else return true; }
-    }).then(res=>{
-        if(res.isConfirmed){
-            const el = document.getElementById(carga==='vent'?'ventStatus':'calefStatus');
-            const current = el.innerText==='ON';
-            set(ref(db,'/cargas/'+carga),!current)
-            .then(()=>el.innerText=!current?'ON':'OFF')
-            .catch(err=>Swal.fire('Error',err.message,'error'));
-        }
-    });
-}
-
-function updateChart(data){
-    const labels = ['T1','T2','T3','T4','Promedio'];
-    const temps = [data.t1||0,data.t2||0,data.t3||0,data.t4||0,data.promedio||0];
-    if(!tempChart){
-        const ctx = document.getElementById('tempChart').getContext('2d');
-        tempChart = new Chart(ctx,{
-            type:'bar',
-            data:{
-                labels:labels,
-                datasets:[{label:'Temperatura °C',data:temps,backgroundColor:['#f59e0b','#f97316','#ea580c','#dc2626','#3b82f6']}]
-            },
-            options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}
-        });
-    }else{
-        tempChart.data.datasets[0].data = temps;
-        tempChart.update();
-    }
+    // Sin contraseña
+    const el = document.getElementById(carga==='vent'?'ventStatus':'calefStatus');
+    const current = el.innerText==='ON';
+    set(ref(db,'/cargas/'+carga),!current)
+    .then(()=>el.innerText=!current?'ON':'OFF')
+    .catch(err=>Swal.fire('Error',err.message,'error'));
 }
 
 function updateStatusUI(connected){
